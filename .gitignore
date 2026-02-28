@@ -1,0 +1,29 @@
+# Build
+bin/
+obj/
+
+# User
+*.user
+*.suo
+
+# VSCode
+.vscode/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Excel temporary
+~$*
+
+# Runtime files
+input/*
+output/*
+output4/*
+Over/*
+
+# keep folder
+!input/.gitkeep
+!output/.gitkeep
+!output4/.gitkeep
+!Over/gitkeep
