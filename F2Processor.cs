@@ -49,7 +49,7 @@ namespace CPreparationToMain
 
                 using (var codeWb = new XLWorkbook(codePath))
                 {
-                    var codeWs = codeWb.Worksheet(1); // 1枚目
+                    var codeWs = codeWb.Worksheet(1);
 
                     var lastUsed = codeWs.LastRowUsed();
                     if (lastUsed != null)
@@ -59,7 +59,10 @@ namespace CPreparationToMain
 
                         for (int i = 1; i <= codeLastRow; i++)
                         {
-                            string id = codeWs.Cell(i, codeCol).GetString().Trim();
+                            string id = codeWs.Cell(i, codeCol)
+                                .GetValue<string>()
+                                .Trim();
+
                             if (!string.IsNullOrEmpty(id))
                                 activeIdSet.Add(id);
                         }
@@ -86,23 +89,24 @@ namespace CPreparationToMain
                     int lastCol = ws.Row(startRow).LastCellUsed().Address.ColumnNumber;
 
                     int groupStart = startRow;
-                    string currentId = ws.Cell(startRow, idCol).GetString();
+                    string currentId = ws.Cell(startRow, idCol).GetValue<string>();
 
                     for (int r = startRow + 1; r <= lastRow + 1; r++)
                     {
                         string rowId = (r <= lastRow)
-                            ? ws.Cell(r, idCol).GetString()
+                            ? ws.Cell(r, idCol).GetValue<string>()
                             : "<END>";
 
                         if (rowId != currentId)
                         {
                             int groupEnd = r - 1;
+
                             var groupRows = Enumerable
                                 .Range(groupStart, groupEnd - groupStart + 1)
                                 .ToList();
 
                             // ------------------------------------------
-                            // グループ内セル単位比較
+                            // グループ内セル比較
                             // ------------------------------------------
                             for (int c = 1; c <= lastCol; c++)
                             {
@@ -115,7 +119,10 @@ namespace CPreparationToMain
                                     // 色クリア
                                     cell.Style.Fill.BackgroundColor = XLColor.NoColor;
 
-                                    string value = cell.GetString().Trim();
+                                    string value = cell
+                                        .GetValue<string>()
+                                        .Trim();
+
                                     cellValues[row] = value;
                                 }
 
@@ -132,8 +139,8 @@ namespace CPreparationToMain
                                         {
                                             if (applyIdCheck)
                                             {
-                                                string id1 = ws.Cell(row1, 1).GetString();
-                                                string id2 = ws.Cell(row2, 1).GetString();
+                                                string id1 = ws.Cell(row1, 1).GetValue<string>();
+                                                string id2 = ws.Cell(row2, 1).GetValue<string>();
 
                                                 if (activeIdSet.Contains(id1) &&
                                                     activeIdSet.Contains(id2))
@@ -178,15 +185,30 @@ namespace CPreparationToMain
         }
 
         // --------------------------------------------------
-        // 値比較（0 と空白は同一扱い）
+        // 値比較（0と空白を同一扱い）
         // --------------------------------------------------
         private static bool IsDifferent(string v1, string v2)
         {
-            if ((v1 == "" && v2 == "0") ||
-                (v1 == "0" && v2 == ""))
-                return false;
+            v1 = Normalize(v1);
+            v2 = Normalize(v2);
 
             return v1 != v2;
+        }
+
+        // --------------------------------------------------
+        // 値正規化
+        // --------------------------------------------------
+        private static string Normalize(string v)
+        {
+            if (string.IsNullOrWhiteSpace(v))
+                return "0";
+
+            v = v.Trim();
+
+            if (v == "0" || v == "0.0")
+                return "0";
+
+            return v;
         }
 
         // --------------------------------------------------
@@ -236,6 +258,7 @@ namespace CPreparationToMain
                 Console.WriteLine("Excelファイルが見つかりません");
                 return null;
             }
+
             if (files.Length > 1)
             {
                 Console.WriteLine("Excelファイルが複数存在します");
