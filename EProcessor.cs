@@ -1,614 +1,279 @@
 using System;
 using System.IO;
-using System.Text;
+using System.Diagnostics;
 using GrapeCity.Documents.Excel;
+using ClosedXML.Excel;
 
 namespace EProcessorLib
 {
     public static class EProcessor
     {
+        private const int BatchLimit = 99;
+
         public static void Run()
         {
             string basePath = AppContext.BaseDirectory;
+            string configPath = Path.Combine(basePath, "config.txt");
+            string progressPath = Path.Combine(basePath, "progress.txt");
 
-            string configPath =
-                Path.Combine(basePath, "config.txt");
+            string sourceFolder = Path.Combine(
+                basePath,
+                GetConfigValue(configPath, "VBA", "SourceFolder"));
 
-            string logPath =
-                Path.Combine(basePath, "calculation_order_test.txt");
+            string destFile = Path.Combine(
+                basePath,
+                GetConfigValue(configPath, "VBA", "BookCPath"));
 
-            string sourceFolder =
-                Path.Combine(
-                    basePath,
+            string sourceSheetName =
+                GetConfigValue(configPath, "VBA", "SourceSheet");
+
+            string sourceRangeAddress =
+                GetConfigValue(configPath, "VBA", "SourceRange");
+
+            string destSheetName =
+                GetConfigValue(configPath, "VBA", "DestSheet");
+
+            int destStartRow =
+                int.Parse(GetConfigValue(
+                    configPath,
+                    "VBA",
+                    "DestStartRow"));
+
+            int destStartCol =
+                ColumnLetterToNumber(
                     GetConfigValue(
                         configPath,
                         "VBA",
-                        "SourceFolder"));
-
-            string sourceSheetName =
-                GetConfigValue(
-                    configPath,
-                    "VBA",
-                    "SourceSheet");
+                        "DestStartCol"));
 
             if (!Directory.Exists(sourceFolder))
             {
                 Console.WriteLine(
                     $"ERROR: Source folder not found -> {sourceFolder}");
-
                 return;
             }
 
-            string[] files =
-                Directory.GetFiles(
-                    sourceFolder,
-                    "*.xlsx");
-
-            TextWriter originalOut = Console.Out;
-
-            using (var logWriter =
-                new StreamWriter(
-                    logPath,
-                    false,
-                    new UTF8Encoding(false)))
-            using (var teeWriter =
-                new TeeTextWriter(
-                    originalOut,
-                    logWriter))
+            if (!File.Exists(destFile))
             {
-                Console.SetOut(teeWriter);
+                Console.WriteLine(
+                    $"ERROR: Destination file not found -> {destFile}");
+                return;
+            }
+
+            int alreadyProcessed = 0;
+
+            if (File.Exists(progressPath))
+            {
+                alreadyProcessed =
+                    int.Parse(File.ReadAllText(progressPath));
+            }
+
+            var wbDest = new XLWorkbook(destFile);
+            var wsDest = wbDest.Worksheet(destSheetName);
+
+            string[] files =
+                Directory.GetFiles(sourceFolder, "*.xlsx");
+
+            int processedThisRun = 0;
+
+            for (int i = alreadyProcessed; i < files.Length; i++)
+            {
+                string file = files[i];
+
+                Console.WriteLine("------------------------------");
+                Console.WriteLine(
+                    $"FILE START : {Path.GetFileName(file)}");
+
+                Workbook? workbook = null;
 
                 try
                 {
+                    workbook = new Workbook();
+
+                    workbook.Open(file);
+
+                    // ==========================================
+                    // 通常の計算
+                    // ==========================================
+                    workbook.Calculate();
+
+                    workbook.WaitForCalculationToFinish();
+
+                    // ==========================================
+                    // A対処
+                    // 転記直前にもう一度計算
+                    // ==========================================
+                    workbook.Calculate();
+
+                    workbook.WaitForCalculationToFinish();
+
+                    var wsSource =
+                        workbook.Worksheets[sourceSheetName];
+
+                    // ==========================================
+                    // B対処
+                    // 最終結果セルを明示的に再計算対象にする
+                    // ==========================================
                     Console.WriteLine(
-                        "========================================");
+                        "=== B: Marking result cells dirty ===");
+
+                    var ai70 = wsSource.Range["AI70"];
+                    var bi70 = wsSource.Range["BI70"];
+
+                    ai70.Dirty();
+                    bi70.Dirty();
+
+                    ai70.Calculate();
+                    bi70.Calculate();
+
+                    workbook.Calculate();
+
+                    workbook.WaitForCalculationToFinish();
+
+                    ai70.Calculate();
+                    bi70.Calculate();
+
+                    // ==========================================
+                    // 計算結果の診断
+                    // ==========================================
+                    Console.WriteLine(
+                        "=== CALCULATION DIAGNOSTIC ===");
+
+                    PrintCellInfo(wsSource, "T52");
+                    PrintCellInfo(wsSource, "R53");
+                    PrintCellInfo(wsSource, "E58");
+                    PrintCellInfo(wsSource, "H70");
+                    PrintCellInfo(wsSource, "AI70");
+                    PrintCellInfo(wsSource, "BI70");
 
                     Console.WriteLine(
-                        " CALCULATION ORDER DIAGNOSTIC");
+                        "=== END DIAGNOSTIC ===");
 
-                    Console.WriteLine(
-                        "========================================");
+                    // ==========================================
+                    // 転記処理
+                    // ==========================================
+                    var range =
+                        wsSource.Range[sourceRangeAddress];
 
-                    Console.WriteLine();
+                    int rows = range.RowCount;
+                    int cols = range.ColumnCount;
 
-                    Console.WriteLine(
-                        $"SourceFolder : {sourceFolder}");
+                    int destRow = destStartRow;
 
-                    Console.WriteLine(
-                        $"SourceSheet  : {sourceSheetName}");
+                    while (!wsDest.Row(destRow).IsEmpty())
+                        destRow++;
 
-                    Console.WriteLine();
-
-                    foreach (string file in files)
+                    for (int r = 0; r < rows; r++)
                     {
-                        RunSingleFile(
-                            file,
-                            sourceSheetName);
+                        for (int c = 0; c < cols; c++)
+                        {
+                            object? val =
+                                range.Cells[r, c].Value ?? "";
+
+                            if (val is double ||
+                                val is int ||
+                                val is decimal)
+                            {
+                                wsDest.Cell(
+                                    destRow + r,
+                                    destStartCol + c
+                                ).Value =
+                                    Convert.ToDouble(val);
+                            }
+                            else
+                            {
+                                wsDest.Cell(
+                                    destRow + r,
+                                    destStartCol + c
+                                ).Value =
+                                    val.ToString();
+                            }
+                        }
                     }
 
-                    Console.WriteLine();
-
                     Console.WriteLine(
-                        "========================================");
-
-                    Console.WriteLine(
-                        " TEST FINISHED");
-
-                    Console.WriteLine(
-                        "========================================");
+                        $"Paste completed at Row : {destRow}");
                 }
                 finally
                 {
-                    Console.SetOut(originalOut);
+                    workbook = null;
+                }
+
+                processedThisRun++;
+
+                if (processedThisRun >= BatchLimit)
+                {
+                    wbDest.Save();
+
+                    File.WriteAllText(
+                        progressPath,
+                        (i + 1).ToString());
+
+                    Console.WriteLine(
+                        "=== Batch limit reached. Restarting process... ===");
+
+                    RestartApplication();
+
+                    return;
                 }
             }
+
+            wbDest.Save();
+
+            if (File.Exists(progressPath))
+                File.Delete(progressPath);
+
+            Console.WriteLine(
+                "===== ALL FILES PROCESSED =====");
         }
 
-        private static void RunSingleFile(
-            string file,
-            string sourceSheetName)
-        {
-            Console.WriteLine();
-            Console.WriteLine(
-                "========================================");
-
-            Console.WriteLine(
-                $"FILE : {Path.GetFileName(file)}");
-
-            Console.WriteLine(
-                "========================================");
-
-            Workbook workbook = null;
-
-            try
-            {
-                // ========================================
-                // 1. OPEN
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "1. OPEN");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                workbook = new Workbook();
-
-                workbook.Open(file);
-
-                Console.WriteLine(
-                    "Workbook opened.");
-
-                var ws =
-                    workbook.Worksheets[sourceSheetName];
-
-                Console.WriteLine(
-                    $"Worksheet : {sourceSheetName}");
-
-                // ========================================
-                // 2. OPEN直後
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "2. IMMEDIATELY AFTER OPEN");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                PrintState(
-                    ws,
-                    "AFTER OPEN");
-
-                // ========================================
-                // 3. T52だけ読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "3. READ T52 ONLY");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object t52 =
-                    ws.Range["T52"].Value;
-
-                Console.WriteLine(
-                    $"T52 direct read : {FormatValue(t52)}");
-
-                PrintState(
-                    ws,
-                    "AFTER T52 READ");
-
-                // ========================================
-                // 4. T51だけ読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "4. READ T51 ONLY");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object t51 =
-                    ws.Range["T51"].Value;
-
-                Console.WriteLine(
-                    $"T51 direct read : {FormatValue(t51)}");
-
-                PrintState(
-                    ws,
-                    "AFTER T51 READ");
-
-                // ========================================
-                // 5. R51を読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "5. READ R51");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object r51 =
-                    ws.Range["R51"].Value;
-
-                Console.WriteLine(
-                    $"R51 direct read : {FormatValue(r51)}");
-
-                PrintState(
-                    ws,
-                    "AFTER R51 READ");
-
-                // ========================================
-                // 6. R53を読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "6. READ R53");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object r53 =
-                    ws.Range["R53"].Value;
-
-                Console.WriteLine(
-                    $"R53 direct read : {FormatValue(r53)}");
-
-                PrintState(
-                    ws,
-                    "AFTER R53 READ");
-
-                // ========================================
-                // 7. E58を読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "7. READ E58");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object e58 =
-                    ws.Range["E58"].Value;
-
-                Console.WriteLine(
-                    $"E58 direct read : {FormatValue(e58)}");
-
-                PrintState(
-                    ws,
-                    "AFTER E58 READ");
-
-                // ========================================
-                // 8. H70を読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "8. READ H70");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object h70 =
-                    ws.Range["H70"].Value;
-
-                Console.WriteLine(
-                    $"H70 direct read : {FormatValue(h70)}");
-
-                PrintState(
-                    ws,
-                    "AFTER H70 READ");
-
-                // ========================================
-                // 9. AI70を読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "9. READ AI70");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object ai70 =
-                    ws.Range["AI70"].Value;
-
-                Console.WriteLine(
-                    $"AI70 direct read : {FormatValue(ai70)}");
-
-                PrintState(
-                    ws,
-                    "AFTER AI70 READ");
-
-                // ========================================
-                // 10. workbook.Calculate()
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "10. CALL workbook.Calculate()");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                workbook.Calculate();
-
-                Console.WriteLine(
-                    "Calculate completed.");
-
-                // ========================================
-                // 11. Calculate後
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "11. AFTER workbook.Calculate()");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                PrintState(
-                    ws,
-                    "AFTER CALCULATE");
-
-                // ========================================
-                // 12. AI70を再度読む
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "12. READ AI70 AGAIN");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                object ai70AfterCalculate =
-                    ws.Range["AI70"].Value;
-
-                Console.WriteLine(
-                    $"AI70 after Calculate : " +
-                    $"{FormatValue(ai70AfterCalculate)}");
-
-                // ========================================
-                // 13. 最終状態
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "13. FINAL COMPLETE STATE");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                PrintState(
-                    ws,
-                    "FINAL");
-
-                // ========================================
-                // 14. 最終サマリー
-                // ========================================
-
-                Console.WriteLine();
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    "14. SUMMARY");
-
-                Console.WriteLine(
-                    "----------------------------------------");
-
-                Console.WriteLine(
-                    $"T51  : {FormatValue(ws.Range["T51"].Value)}");
-
-                Console.WriteLine(
-                    $"T52  : {FormatValue(ws.Range["T52"].Value)}");
-
-                Console.WriteLine(
-                    $"R51  : {FormatValue(ws.Range["R51"].Value)}");
-
-                Console.WriteLine(
-                    $"R53  : {FormatValue(ws.Range["R53"].Value)}");
-
-                Console.WriteLine(
-                    $"E58  : {FormatValue(ws.Range["E58"].Value)}");
-
-                Console.WriteLine(
-                    $"H70  : {FormatValue(ws.Range["H70"].Value)}");
-
-                Console.WriteLine(
-                    $"AI70 : {FormatValue(ws.Range["AI70"].Value)}");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine();
-                Console.WriteLine(
-                    "!!! ERROR !!!");
-
-                Console.WriteLine(
-                    ex.ToString());
-            }
-            finally
-            {
-                workbook = null;
-            }
-        }
-
-        // ============================================
-        // 各セルの状態を表示
-        // ============================================
-
-        private static void PrintState(
-            IWorksheet ws,
-            string label)
-        {
-            Console.WriteLine();
-            Console.WriteLine(
-                $"[{label}]");
-
-            PrintCell(ws, "T51");
-            PrintCell(ws, "T52");
-            PrintCell(ws, "R51");
-            PrintCell(ws, "R53");
-            PrintCell(ws, "E58");
-            PrintCell(ws, "H70");
-            PrintCell(ws, "AI70");
-        }
-
-        // ============================================
-        // 1セルの詳細表示
-        // ============================================
-
-        private static void PrintCell(
-            IWorksheet ws,
+        // ==========================================================
+        // セルのFormulaとValueを表示
+        // ==========================================================
+        private static void PrintCellInfo(
+            IWorksheet worksheet,
             string address)
         {
-            var cell =
-                ws.Range[address];
-
-            object value = null;
-
-            try
-            {
-                value =
-                    cell.Value;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(
-                    $"[{address}] Value ERROR : " +
-                    $"{ex.Message}");
-
-                return;
-            }
-
-            string formula = "";
-            string formula2 = "";
-
-            try
-            {
-                formula =
-                    cell.Formula ?? "";
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                formula2 =
-                    cell.Formula2 ?? "";
-            }
-            catch
-            {
-            }
-
-            bool hasFormula = false;
-            bool hasArray = false;
-
-            try
-            {
-                hasFormula =
-                    cell.HasFormula;
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                hasArray =
-                    cell.HasArray;
-            }
-            catch
-            {
-            }
+            var cell = worksheet.Range[address];
 
             Console.WriteLine(
-                $"[{address}]");
-
-            Console.WriteLine(
-                $"  Value      : {FormatValue(value)}");
-
-            Console.WriteLine(
-                $"  Formula    : {formula}");
-
-            Console.WriteLine(
-                $"  Formula2   : {formula2}");
-
-            Console.WriteLine(
-                $"  HasFormula : {hasFormula}");
-
-            Console.WriteLine(
-                $"  HasArray   : {hasArray}");
+                $"{address} | Formula={cell.Formula} | Value={cell.Value}");
         }
 
-        // ============================================
-        // Valueの表示用
-        // ============================================
-
-        private static string FormatValue(
-            object value)
+        private static void RestartApplication()
         {
-            if (value == null)
-                return "<null>";
+            string exePath =
+                Process.GetCurrentProcess()
+                    .MainModule!
+                    .FileName;
 
-            return
-                $"{value} [Type={value.GetType().Name}]";
+            Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    UseShellExecute = true
+                });
+
+            Environment.Exit(0);
         }
 
-        // ============================================
-        // config.txt 読み込み
-        // ============================================
-
-        private static string GetConfigValue(
+        static string GetConfigValue(
             string configPath,
             string section,
             string key)
         {
             string currentSection = "";
 
-            foreach (string lineRaw
-                in File.ReadLines(configPath))
+            foreach (var lineRaw in File.ReadLines(configPath))
             {
-                string line =
-                    lineRaw.Trim();
+                string line = lineRaw.Trim();
 
-                if (line == "")
+                if (line == "" ||
+                    line.StartsWith(";") ||
+                    line.StartsWith("#"))
+                {
                     continue;
-
-                if (line.StartsWith(";"))
-                    continue;
-
-                if (line.StartsWith("#"))
-                    continue;
+                }
 
                 if (line.StartsWith("[") &&
                     line.EndsWith("]"))
@@ -624,10 +289,8 @@ namespace EProcessorLib
                 if (currentSection == section &&
                     line.Contains("="))
                 {
-                    string[] parts =
-                        line.Split(
-                            '=',
-                            2);
+                    var parts =
+                        line.Split('=', 2);
 
                     if (parts[0].Trim() == key)
                     {
@@ -638,58 +301,18 @@ namespace EProcessorLib
 
             return "";
         }
-    }
 
-    // ================================================
-    // コンソール出力とログファイルへの同時出力
-    // ================================================
-
-    public sealed class TeeTextWriter : TextWriter
-    {
-        private readonly TextWriter _writer1;
-        private readonly TextWriter _writer2;
-
-        public TeeTextWriter(
-            TextWriter writer1,
-            TextWriter writer2)
+        static int ColumnLetterToNumber(string col)
         {
-            _writer1 = writer1;
-            _writer2 = writer2;
-        }
+            int sum = 0;
 
-        public override Encoding Encoding
-        {
-            get
+            foreach (char c in col.ToUpper())
             {
-                return _writer1.Encoding;
+                sum *= 26;
+                sum += (c - 'A' + 1);
             }
-        }
 
-        public override void Write(
-            char value)
-        {
-            _writer1.Write(value);
-            _writer2.Write(value);
-        }
-
-        public override void Write(
-            string value)
-        {
-            _writer1.Write(value);
-            _writer2.Write(value);
-        }
-
-        public override void WriteLine(
-            string value)
-        {
-            _writer1.WriteLine(value);
-            _writer2.WriteLine(value);
-        }
-
-        public override void Flush()
-        {
-            _writer1.Flush();
-            _writer2.Flush();
+            return sum;
         }
     }
 }
