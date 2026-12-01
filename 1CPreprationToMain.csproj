@@ -14,7 +14,6 @@
     <PackageReference Include="CsvHelper" Version="33.1.0" />
     <PackageReference Include="EPPlus" Version="6.2.0" />
     <PackageReference Include="GrapeCity.Documents.Excel" Version="7.2.3" />
-    <PackageReference Include="Microsoft.Office.Interop.Excel" Version="16.0.0" />
-  </ItemGroup>
+    <PackageReference Include="Microsoft.Office.Interop.Excel" Version="16.0.18925.20022" />    </ItemGroup>
 
 </Project>
