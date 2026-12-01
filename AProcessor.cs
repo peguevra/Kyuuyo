@@ -4,6 +4,7 @@ using System.Linq;
 using System.Globalization;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Text;
 using CsvHelper;
 using CsvHelper.Configuration;
 using CsvHelper.Configuration.Attributes;
@@ -183,12 +184,29 @@ namespace CPreparationToMain
 
                     string datePart = DateTime.Parse(rec.DateFull).ToString("M/d");
 
+                    // 診断ログ（既存処理には影響させない）
+                    string debugPath = Path.Combine(
+                        AppContext.BaseDirectory,
+                        "DateDebug.txt"
+                    );
+
+                    string targetDay = datePart.Split('/')[1];
+
                     for (int r = 11; r <= 41; r++)
                     {
-                        if (!ws.Cell(r, "A").GetString().Contains(datePart.Split('/')[1])) continue;
+                        var aCell = ws.Cell(r, "A");
 
-                        var hCell = ws.Cell(r, "H");
+
+                        string excelDay = aCell.GetString().Split('/')[1].Split('(')[0];
+
+                        if (!int.TryParse(excelDay, out int day) ||
+                            day != int.Parse(targetDay))
+                        {
+                            continue;
+                        }                        
+                        
                         var kCell = ws.Cell(r, "K");
+                        var hCell = ws.Cell(r, "H");
 
                         if (hCell.IsEmpty()
                             && TimeSpan.TryParse(rec.TimeValue, out var ts))
