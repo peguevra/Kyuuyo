@@ -1,8 +1,9 @@
+
 # Build
 bin/
 obj/
 
-# User
+# User settings
 *.user
 *.suo
 
@@ -16,17 +17,18 @@ Thumbs.db
 # Excel temporary
 ~$*
 
-# Runtime files
-input/*
-output/*
-output2/*
-output3/*
-output4/*
-output5/*
-Over/*
+# Runtime / Data
+/input/
+/output/
+/output2/
+/output3/
+/output4/
+/output5/
+/Over/
 
-# keep folder
-!input/.gitkeep
-!output/.gitkeep
-!output4/.gitkeep
-!Over/gitkeep
+# Local files
+/HitsujigumoWorkFile/
+/Template's/
+/runtimes/
+/Code.xlsx
+/config.txt
