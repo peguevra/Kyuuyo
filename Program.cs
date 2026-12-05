@@ -219,7 +219,7 @@ namespace CPreparationToMain
 
         static string ResolvePath(string baseDir, Dictionary<string, string> config, string key)
         {
-            if (!config.TryGetValue(key, out string value))
+            if (!config.TryGetValue(key, out string? value) || value is null)
                 throw new Exception($"config に {key} が定義されていません");
 
             return Path.GetFullPath(Path.Combine(baseDir, value));
@@ -227,14 +227,13 @@ namespace CPreparationToMain
 
         static int GetInt(Dictionary<string, string> config, string key, int defaultValue)
         {
-            if (!config.TryGetValue(key, out string value))
+            if (!config.TryGetValue(key, out string? value) || value is null)
                 return defaultValue;
 
             return int.TryParse(value, out int result)
                 ? result
                 : defaultValue;
         }
-
         static int ColumnLetterToNumber(string col)
         {
             int sum = 0;

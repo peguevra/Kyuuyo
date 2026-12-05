@@ -41,12 +41,11 @@ namespace CPreparationToMain
                     return;
                 }
 
-                string pathA = GetSingleExcelFile(folderA);
-                string pathB = GetSingleExcelFile(folderB);
+                string? pathA = GetSingleExcelFile(folderA);
+                string? pathB = GetSingleExcelFile(folderB);
 
-                if (pathA == null || pathB == null)
+                if (pathA is null || pathB is null)
                     return;
-
                 // -------------------------------
                 // Excel 処理
                 // -------------------------------
@@ -58,9 +57,18 @@ namespace CPreparationToMain
 
                     int idColumnNumber = XLHelper.GetColumnNumberFromLetter(idCol);
 
-                    int lastRowA = wsA.LastRowUsed().RowNumber();
-                    int lastRowB = wsB.LastRowUsed().RowNumber();
+                    var lastUsedRowA = wsA.LastRowUsed();
+                    var lastUsedRowB = wsB.LastRowUsed();
 
+                    if (lastUsedRowA is null || lastUsedRowB is null)
+                    {
+                        Console.WriteLine("処理対象のワークシートにデータがありません。");
+                        return;
+                    }
+
+                    int lastRowA = lastUsedRowA.RowNumber();
+                    int lastRowB = lastUsedRowB.RowNumber();
+                    
                     for (int i = startRow; i <= lastRowB; i++)
                     {
                         string idToFind = wsB.Cell(i, idColumnNumber).GetString().Trim();
@@ -160,7 +168,7 @@ namespace CPreparationToMain
         // ======================================================
         // フォルダ内Excel1つ取得
         // ======================================================
-        private static string GetSingleExcelFile(string folderPath)
+        private static string? GetSingleExcelFile(string folderPath)
         {
             var files = Directory.GetFiles(folderPath, "*.xls*");
 
@@ -169,6 +177,7 @@ namespace CPreparationToMain
                 Console.WriteLine("Excel ファイルが見つかりません: " + folderPath);
                 return null;
             }
+
             if (files.Length > 1)
             {
                 Console.WriteLine("Excel ファイルが複数存在します: " + folderPath);
@@ -176,6 +185,6 @@ namespace CPreparationToMain
             }
 
             return files[0];
-        }
-    }
+        } 
+   }
 }

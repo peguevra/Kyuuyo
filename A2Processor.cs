@@ -42,7 +42,15 @@ namespace CPreparationToMain
             using (var configWb = new XLWorkbook(configFilePath))
             {
                 var ws = configWb.Worksheet(1);
-                int lastRow = ws.LastRowUsed().RowNumber();
+                var lastUsedRow = ws.LastRowUsed();
+
+                if (lastUsedRow is null)
+                {
+                    Console.WriteLine("Config.xlsx のワークシートにデータがありません。");
+                    return;
+                }
+
+                int lastRow = lastUsedRow.RowNumber();                
                 for (int i = 1; i <= lastRow; i++)
                 {
                     string name = ws.Cell(i, "A").GetString().Trim();
@@ -68,7 +76,16 @@ namespace CPreparationToMain
             {
                 var sourceWs = sourceWb.Worksheet(1); // Sheet1固定
                 int rowCounter = 12;
-                int lastRowSource = sourceWs.LastRowUsed().RowNumber();
+                
+                var lastUsedRowSource = sourceWs.LastRowUsed();
+
+                if (lastUsedRowSource is null)
+                {
+                    Console.WriteLine("処理対象のワークシートにデータがありません。");
+                    return;
+                }
+
+                int lastRowSource = lastUsedRowSource.RowNumber();
 
                 while (rowCounter <= lastRowSource)
                 {
@@ -81,14 +98,16 @@ namespace CPreparationToMain
                         continue;
                     }
 
-                    if (!nameCodeMap.TryGetValue(employeeName, out string employeeCode))
+                    if (!nameCodeMap.TryGetValue(employeeName, out string? employeeCode)
+                        || string.IsNullOrEmpty(employeeCode))
                     {
                         Console.WriteLine($"職員名がConfig.xlsxに見つかりません（違う名前？）: '{employeeName}'");
                         rowCounter += 3;
                         continue;
                     }
 
-                    nameCategoryMap.TryGetValue(employeeName, out string employeeCategory);
+                    nameCategoryMap.TryGetValue(employeeName, out string? employeeCategory);
+                    employeeCategory ??= "";
 
                     string newFileName = Path.Combine(outputFolder, $"{employeeCode}{employeeName}.xlsx");
                     File.Copy(templateFilePath, newFileName, true);

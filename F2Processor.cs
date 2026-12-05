@@ -31,9 +31,8 @@ namespace CPreparationToMain
                     return;
                 }
 
-                string filePath = GetSingleExcelFile(folderPath);
-                if (filePath == null) return;
-
+                string? filePath = GetSingleExcelFile(folderPath);
+                if (filePath is null) return;
                 // --------------------------------------------------
                 // Code.xlsx の E列から ID セット取得
                 // --------------------------------------------------
@@ -249,7 +248,7 @@ namespace CPreparationToMain
         // --------------------------------------------------
         // フォルダ内Excel1つ取得
         // --------------------------------------------------
-        private static string GetSingleExcelFile(string folderPath)
+        private static string? GetSingleExcelFile(string folderPath)
         {
             var files = Directory.GetFiles(folderPath, "*.xls*");
 
